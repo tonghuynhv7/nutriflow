@@ -1,0 +1,129 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Đẩy code liên tiếp thì chạy lần lượt, không để hai lần triển khai chồng nhau.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kiem-tra:
+    name: Kiểm tra code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Cài thư viện
+        run: npm ci
+      - name: Kiểm tra quy tắc code
+        run: npm run lint
+      - name: Kiểm tra kiểu dữ liệu
+        run: npm run typecheck
+      - name: Chạy unit test
+        run: npm test
+
+  dong-goi:
+    name: Đóng gói Docker
+    needs: kiem-tra
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.ten.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Đặt tên image
+        id: ten
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: |
+            ${{ steps.ten.outputs.image }}:${{ github.sha }}
+            ${{ steps.ten.outputs.image }}:latest
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Chạy thử image vừa build
+        env:
+          IMAGE: ${{ steps.ten.outputs.image }}
+        run: |
+          docker run -d --name thu -p 3000:3000 "$IMAGE:$GITHUB_SHA"
+          for i in $(seq 1 20); do
+            if curl -fsS localhost:3000/api/health | jq -e --arg c "$GITHUB_SHA" '.status == "ok" and .commit == $c'; then
+              curl -fsS -o /dev/null localhost:3000/
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs thu
+          exit 1
+      - name: Đăng nhập kho image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Đẩy image lên kho
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.ten.outputs.image }}
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+
+  trien-khai:
+    name: Triển khai lên Render
+    needs: dong-goi
+    # Bỏ qua cho tới khi đã khai báo APP_URL trong phần Variables của repo.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - name: Yêu cầu Render chạy image mới
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          IMAGE: ${{ needs.dong-goi.outputs.image }}
+        run: |
+          test -n "$HOOK" || { echo "::error::Chưa có secret RENDER_DEPLOY_HOOK_URL"; exit 1; }
+          curl -fsS -G "$HOOK" --data-urlencode "imgURL=$IMAGE:$GITHUB_SHA" -o /dev/null
+      - name: Xác nhận bản mới đang chạy
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          for i in $(seq 1 60); do
+            commit=$(curl -fsS -m 20 "${APP_URL%/}/api/health" | jq -r .commit || true)
+            echo "Lần $i: đang chạy ${commit:-chưa trả lời}"
+            if [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "Đã triển khai \`${GITHUB_SHA:0:7}\` tại $APP_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Web chưa chạy bản mới sau 10 phút"
+          exit 1

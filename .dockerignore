@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.github
+.env*
+docs
+supabase
+*.md
+*.tsbuildinfo
+npm-debug.log*
