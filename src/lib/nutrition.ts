@@ -4,7 +4,7 @@ export const EMPTY: Nutrients = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 
 /** Quy đổi dinh dưỡng của món theo số gram thực tế. */
 export function nutrientsFor(food: Food, grams: number): Nutrients {
-  const k = Math.max(0, grams) / 100;
+  const k = Math.max(0, grams) / 10;
   return {
     kcal: food.per100.kcal * k,
     protein: food.per100.protein * k,
