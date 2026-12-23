@@ -10,6 +10,7 @@ import { ProgressRing } from "@/components/shared/progress-ring";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { fmt } from "@/lib/format";
+import pkg from "../../package.json";
 import { cloudEnabled } from "@/lib/cloud";
 import { DISHES, getFood } from "@/lib/foods";
 import { nutrientsFor } from "@/lib/nutrition";
@@ -177,6 +178,7 @@ export default function Landing() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:px-6 lg:px-8">
           <Logo />
           <p>Số liệu chỉ để tham khảo, không thay thế tư vấn y tế.</p>
+          <p>Phiên bản {pkg.version}</p>
           <Link href="/nguon-anh" className="font-medium underline underline-offset-4 hover:text-foreground">Nguồn ảnh</Link>
         </div>
       </footer>
