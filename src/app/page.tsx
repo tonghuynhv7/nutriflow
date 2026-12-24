@@ -181,6 +181,7 @@ export default function Landing() {
           <p>Phiên bản {pkg.version}</p>
           <Link href="/nguon-anh" className="font-medium underline underline-offset-4 hover:text-foreground">Nguồn ảnh</Link>
           <a href="https://github.com/tonghuynhv7/nutriflow" className="font-medium underline underline-offset-4 hover:text-foreground">Mã nguồn</a>
+          <a href="/api/health" className="font-medium underline underline-offset-4 hover:text-foreground">Tình trạng hệ thống</a>
         </div>
       </footer>
     </>
